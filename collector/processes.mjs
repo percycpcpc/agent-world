@@ -24,7 +24,11 @@ const LAUNCHER_EXECUTABLES = new Set([
   'python',
   'python3',
   'python.exe',
+  'python3.exe',
+  'pythonw',
   'pythonw.exe',
+  'py',
+  'py.exe',
   'uv',
   'uv.exe',
   'uvx',
@@ -39,6 +43,87 @@ const LAUNCHER_EXECUTABLES = new Set([
   'bash',
   'zsh',
 ]);
+
+const PYTHON_EXECUTABLES = new Set([
+  'python',
+  'python3',
+  'python.exe',
+  'python3.exe',
+  'pythonw',
+  'pythonw.exe',
+  'py',
+  'py.exe',
+]);
+
+const VERSIONED_PYTHON_RE = /^pythonw?3(?:\.\d+)?(?:\.exe)?$/i;
+
+const NODE_IMPORT_FLAG_RE = /^--(?:import|loader|require)=(.+)$/i;
+
+const TEST_OR_CONFIG_FILE_RE = /(?:^test_|\.(?:test|spec|config)\.[^.]+$)/i;
+const IGNORED_PATH_SEGMENT_RE = /(?:^|[\\/])(?:test|tests|__tests__|spec|specs|docs)(?:[\\/]|$)/i;
+const TEST_MODULE_SEGMENT_RE = /\.(?:test|tests|__tests__|spec|specs)(?:\.|$)|\.test_/i;
+const NON_MODULE_SUFFIX_RE =
+  /\.(?:log|json|ya?ml|toml|ini|cfg|conf|config|txt|md|rst|csv|tsv|xml|html|css|map|db|sqlite3?|lock|pid|sock|env|bak|tmp|temp|zip|tar|gz|tgz|bz2|xz|7z|rar|png|jpe?g|gif|svg|ico|pdf|test|spec|local|internal|lan|home|com|net|org|io|dev|example)$/i;
+
+const HERMES_QUALIFIED_MODULE_RE = /^hermes[_-](?:cli|agent|daemon|bot)(?:\.[a-z_][a-z0-9_]*)+$/i;
+const HERMES_BARE_PYTHON_MODULE_RE = /^hermes(?:\.[a-z_][a-z0-9_]*)+$/i;
+const HERMES_BARE_ENTRY_MODULE_RE =
+  /^hermes\.(?:main|__main__|cli|agent|daemon|bot|gateway|server|worker|run|runner)(?:\.[a-z_][a-z0-9_]*)*$/i;
+const HERMES_DOTTED_SCRIPT_RE =
+  /^hermes(?:[_-](?:cli|agent|daemon|bot)(?:\.[a-z_][a-z0-9_]*)+|\.(?:main|__main__|cli|agent|daemon|bot|gateway|server|worker|run|runner)(?:\.[a-z_][a-z0-9_]*)*)\.(?:mjs|cjs|js|ts|py)$/i;
+const HERMES_DOTTED_ENTRY_BASENAME_RE =
+  /^hermes[_-](?:cli|agent|daemon|bot)\.(?:main|__main__|index|cli|gateway|daemon|agent|bot|app|server|worker|run|runner)$/i;
+const HERMES_BARE_SUBPATH_RE = /(?:^|[\\/])hermes[\\/][^\\/]+\.(?:mjs|cjs|js|py|ts)$/i;
+const HERMES_QUALIFIED_SUBPATH_MATCH_RE = /(?:^|[\\/])hermes[_-](?:cli|agent|daemon|bot)[\\/](.+)$/i;
+const HERMES_ENTRY_SUBPATH_RE =
+  /^(?:(?:src|dist|bin|lib|cli|app|gateway|daemon|agent)[\\/])?(?:main|__main__|index|cli|gateway|daemon|agent|bot|app|server|worker|run|runner)$/i;
+const SCRIPT_EXT_RE = /\.(?:mjs|cjs|js|py|ts)$/i;
+
+function isPythonExecutable(execName) {
+  return Boolean(execName) && (PYTHON_EXECUTABLES.has(execName) || VERSIONED_PYTHON_RE.test(execName));
+}
+
+function isLauncherExecutable(execName) {
+  return Boolean(execName) && (LAUNCHER_EXECUTABLES.has(execName) || VERSIONED_PYTHON_RE.test(execName));
+}
+
+function isHermesModuleToken(token, base, afterPythonModuleFlag) {
+  if (!token) {
+    return false;
+  }
+
+  // Dotted module specifiers (e.g. python -m hermes_cli.main, node hermes_cli.main)
+  if (!/[\\/]/.test(token) && !TEST_MODULE_SEGMENT_RE.test(token) && !NON_MODULE_SUFFIX_RE.test(token)) {
+    if (HERMES_QUALIFIED_MODULE_RE.test(token)) {
+      return true;
+    }
+    const bareModuleRe = afterPythonModuleFlag
+      ? HERMES_BARE_PYTHON_MODULE_RE
+      : HERMES_BARE_ENTRY_MODULE_RE;
+    if (bareModuleRe.test(token)) {
+      return true;
+    }
+  }
+
+  if (TEST_OR_CONFIG_FILE_RE.test(base)) {
+    return false;
+  }
+
+  if (HERMES_DOTTED_SCRIPT_RE.test(base) || HERMES_DOTTED_ENTRY_BASENAME_RE.test(base)) {
+    return true;
+  }
+
+  const qualifiedSubpathMatch = HERMES_QUALIFIED_SUBPATH_MATCH_RE.exec(token);
+  if (qualifiedSubpathMatch) {
+    const subPath = qualifiedSubpathMatch[1];
+    if (IGNORED_PATH_SEGMENT_RE.test(subPath)) {
+      return false;
+    }
+    return SCRIPT_EXT_RE.test(base) || HERMES_ENTRY_SUBPATH_RE.test(subPath);
+  }
+
+  return HERMES_BARE_SUBPATH_RE.test(token);
+}
 
 const AGENT_MATCHERS = Object.freeze({
   codex: {
@@ -58,9 +143,9 @@ const AGENT_MATCHERS = Object.freeze({
       /(?:^|[\\/])kimi(?:-(?:cli|code|agent))?(?:\.(?:exe|cmd|bat|ps1|mjs|js|py))?$/i,
   },
   hermes: {
-    execRe: /^hermes(?:-(?:cli|agent|daemon|bot))?(?:\.(?:exe|cmd|bat|ps1|mjs|js|py))?$/i,
+    execRe: /^hermes(?:[_-](?:cli|agent|daemon|bot))?(?:\.(?:exe|cmd|bat|ps1|mjs|cjs|js|ts|py))?$/i,
     tokenRe:
-      /(?:^|[\\/])hermes(?:-(?:cli|agent|daemon|bot))?(?:\.(?:exe|cmd|bat|ps1|mjs|js|py))?$/i,
+      /(?:^|[\\/])hermes(?:[_-](?:cli|agent|daemon|bot))?(?:\.(?:exe|cmd|bat|ps1|mjs|cjs|js|ts|py))?$/i,
   },
 });
 
@@ -118,14 +203,41 @@ export function classifyProcess(proc, excludedPids = new Set()) {
   }
 
   // 2. Interpreter/launcher running an agent script or package (e.g. node .../codex/bin/codex.js, uvx kimi-cli)
-  if (LAUNCHER_EXECUTABLES.has(execName) || LAUNCHER_EXECUTABLES.has(firstToken.toLowerCase())) {
+  const firstTokenLower = firstToken.toLowerCase();
+  if (isLauncherExecutable(execName) || isLauncherExecutable(firstTokenLower)) {
+    const isPythonLauncher = isPythonExecutable(execName) || isPythonExecutable(firstTokenLower);
     // Inspect the first few positional arguments (skip flags like -m, --yes, etc.)
     let inspectedArgs = 0;
+    let afterPythonModuleFlag = false;
     for (let i = 1; i < tokens.length && inspectedArgs < 5; i += 1) {
-      const token = tokens[i];
-      if (!token || token.startsWith('-')) {
+      const rawToken = tokens[i];
+      if (!rawToken) {
         continue;
       }
+
+      let token = rawToken;
+      let isPythonModuleArg = afterPythonModuleFlag;
+      afterPythonModuleFlag = false;
+
+      if (rawToken === '-m') {
+        afterPythonModuleFlag = true;
+        continue;
+      }
+
+      if (rawToken.startsWith('-')) {
+        if (isPythonLauncher && rawToken.startsWith('-m') && !rawToken.startsWith('--') && rawToken.length > 2) {
+          token = rawToken.slice(2);
+          isPythonModuleArg = true;
+        } else {
+          const importFlagMatch = NODE_IMPORT_FLAG_RE.exec(rawToken);
+          if (!importFlagMatch) {
+            continue;
+          }
+          token = importFlagMatch[1];
+          isPythonModuleArg = false;
+        }
+      }
+
       inspectedArgs += 1;
       const base = basenameOf(token);
       for (const kind of AGENT_KINDS) {
@@ -134,8 +246,14 @@ export function classifyProcess(proc, excludedPids = new Set()) {
           return kind;
         }
       }
+      if (isHermesModuleToken(token, base, isPythonModuleArg)) {
+        return 'hermes';
+      }
       // Also allow explicit sub-path like .../codex/cli.js or .../hermes-agent/main.py
       for (const kind of AGENT_KINDS) {
+        if (kind === 'hermes') {
+          continue;
+        }
         const segmentRe = new RegExp(
           `(?:^|[\\\\/])${kind}(?:-(?:cli|agent|code|bot))?[\\\\/][^\\\\/]+\\.(?:mjs|cjs|js|py|ts)$`,
           'i',

@@ -48,14 +48,16 @@ function normalizeIngestUrl(baseUrl) {
 
 export function buildSnapshotPayload({ config, metrics, detectedAgents, labelOverrides, nowIso }) {
   const agents = AGENT_META.map(({ kind, defaultName }) => {
-    const detected = detectedAgents[kind] ?? { running: false, pids: [] };
-    const override = labelOverrides[kind] ?? {};
+    const detected = detectedAgents?.[kind] ?? { running: false, pids: [] };
+    const override = labelOverrides?.[kind] ?? {};
+    const name = override.name || defaultName;
+    const hasStateOverride = Boolean(override.state);
 
     let state;
-    if (override.state) {
+    if (hasStateOverride) {
       state = override.state;
     } else if (detected.running) {
-      state = 'working';
+      state = 'idle';
     } else {
       state = 'offline';
     }
@@ -64,29 +66,28 @@ export function buildSnapshotPayload({ config, metrics, detectedAgents, labelOve
     let step = override.step;
 
     if (!task) {
-      if (state === 'offline') {
-        task = 'Process not detected on host';
-      } else if (detected.running) {
-        task = 'Agent process active';
-      } else {
+      if (hasStateOverride) {
         task = `Status set to ${state}`;
+      } else if (detected.running) {
+        task = `${name} is running · no task reported`;
+      } else {
+        task = `${name} is not running on this machine`;
       }
     }
 
     if (!step) {
-      if (detected.running) {
-        const count = detected.pids.length;
-        step = `Detected ${count} local process${count === 1 ? '' : 'es'} (set labels file for exact task)`;
-      } else if (state === 'offline') {
-        step = 'Awaiting local agent process';
-      } else {
+      if (hasStateOverride) {
         step = 'Reported via local labels file';
+      } else if (detected.running) {
+        step = 'Background process only; task activity requires a local hook';
+      } else {
+        step = 'No local process detected';
       }
     }
 
     return {
       kind,
-      name: override.name || defaultName,
+      name,
       state,
       task: task.slice(0, 160),
       step: step.slice(0, 160),

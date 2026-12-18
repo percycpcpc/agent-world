@@ -14,11 +14,16 @@ Dependency-free Node 22+ collector that reports local CPU, RAM, and detected AI 
 | `COLLECT_INTERVAL_MS` | No | `15000` | Polling interval in ms (minimum `5000`) |
 | `AGENT_LABELS_FILE` | No | `./collector/agent-labels.json` | Optional local JSON file for friendly task, step, and state labels |
 
-## Important note on task labels
+## Important note on status reporting and task hooks
 
-Local process detection can only tell whether a `codex`, `agy`, `kimi`, or `hermes` process is running on the machine—it **cannot** infer the exact task, step, or waiting/sleeping state from a command line alone.
+Local process detection can only tell whether a `codex`, `agy`, `kimi`, or `hermes` process is running on the machine—it **cannot** tell whether that process is actively executing a coding task or simply sitting in the background (for example, an always-on Codex desktop app-server or daemon).
 
-To display rich task/step bubbles or explicit `waiting` / `idle` / `sleeping` / `error` states, copy `collector/agent-labels.example.json` to `collector/agent-labels.json` (or set `AGENT_LABELS_FILE`) and update it from your local wrappers or hooks.
+Without an explicit `state` override in `AGENT_LABELS_FILE`:
+
+- **Process detected (no label override state)** -> reported as `idle` (never `working`), with task `<Agent> is running · no task reported` and step `Background process only; task activity requires a local hook`.
+- **No process detected (no label override state)** -> reported as `offline`, with task `<Agent> is not running on this machine` and step `No local process detected`.
+
+To report active `working` tasks—or explicit `waiting`, `idle`, `sleeping`, `error`, or `offline` states with rich task/step bubbles—copy `collector/agent-labels.example.json` to `collector/agent-labels.json` (or set `AGENT_LABELS_FILE`) and update it from your local wrappers or task hooks.
 
 ## Windows (PowerShell) example
 
