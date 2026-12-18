@@ -1,0 +1,22 @@
+{
+  "codex": {
+    "state": "working",
+    "task": "Implementing collector tests",
+    "step": "Verifying process matching"
+  },
+  "agy": {
+    "state": "waiting",
+    "task": "Reviewing release checklist",
+    "step": "Waiting for approval"
+  },
+  "kimi": {
+    "state": "sleeping",
+    "task": "Nightly notes finished",
+    "step": "Scheduled next run at 08:00"
+  },
+  "hermes": {
+    "state": "idle",
+    "task": "Watching inbox & telemetry",
+    "step": "Standing by"
+  }
+}

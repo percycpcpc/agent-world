@@ -1,0 +1,8 @@
+node_modules/
+dist/
+data/
+.hermes/
+*.log
+.env
+.env.local
+collector/agent-labels.json
