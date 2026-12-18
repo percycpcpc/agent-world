@@ -103,6 +103,29 @@ export function createDemoState(nowMs = Date.now()) {
         },
       ],
     },
+    grokbot: {
+      kind: 'grokbot',
+      name: 'Grok Bot',
+      state: 'working',
+      task: 'Scanning MCP endpoints & live build diffs',
+      step: 'Streaming grokbot-cli-mcp diagnostics',
+      startedAt: isoAgo(13 * 60 + 15),
+      lastSeenAt: isoAgo(3),
+      recentActivity: [
+        {
+          id: 'demo-grokbot-2',
+          timestamp: isoAgo(3 * 60 + 20),
+          level: 'info',
+          message: 'Streaming grokbot-cli-mcp diagnostics across local tools',
+        },
+        {
+          id: 'demo-grokbot-1',
+          timestamp: isoAgo(13 * 60 + 15),
+          level: 'success',
+          message: 'Connected MCP bridge and started endpoint scan',
+        },
+      ],
+    },
   };
 
   const machines = {
@@ -116,15 +139,15 @@ export function createDemoState(nowMs = Date.now()) {
       ramPercent: 56.3,
       ramUsedMb: 18432,
       ramTotalMb: 32768,
-      lastHeartbeatAt: isoAgo(4),
-      updatedAt: isoAgo(4),
+      lastHeartbeatAt: isoAgo(3),
+      updatedAt: isoAgo(3),
       agents,
     },
   };
 
   const activity = [
     {
-      id: 'demo-act-6',
+      id: 'demo-act-8',
       timestamp: isoAgo(95),
       machineId,
       machineName,
@@ -133,7 +156,16 @@ export function createDemoState(nowMs = Date.now()) {
       message: 'Codex is working: Running node:test validation specs',
     },
     {
-      id: 'demo-act-5',
+      id: 'demo-act-7',
+      timestamp: isoAgo(3 * 60 + 20),
+      machineId,
+      machineName,
+      agentKind: 'grokbot',
+      level: 'success',
+      message: 'Grok Bot is working: Scanning MCP endpoints & live build diffs',
+    },
+    {
+      id: 'demo-act-6',
       timestamp: isoAgo(6 * 60 + 12),
       machineId,
       machineName,
@@ -142,7 +174,7 @@ export function createDemoState(nowMs = Date.now()) {
       message: 'Agy is waiting: Confirm INGEST_TOKEN & DATA_DIR values',
     },
     {
-      id: 'demo-act-4',
+      id: 'demo-act-5',
       timestamp: isoAgo(8 * 60),
       machineId,
       machineName,
@@ -151,13 +183,22 @@ export function createDemoState(nowMs = Date.now()) {
       message: 'Codex finished atomic JSON persistence check',
     },
     {
-      id: 'demo-act-3',
+      id: 'demo-act-4',
       timestamp: isoAgo(11 * 60 + 40),
       machineId,
       machineName,
       agentKind: 'hermes',
       level: 'info',
       message: 'Hermes is idle: Standing by for dispatch messages',
+    },
+    {
+      id: 'demo-act-3',
+      timestamp: isoAgo(13 * 60 + 15),
+      machineId,
+      machineName,
+      agentKind: 'grokbot',
+      level: 'info',
+      message: 'Grok Bot connected MCP bridge on Percy-Win',
     },
     {
       id: 'demo-act-2',
@@ -182,7 +223,7 @@ export function createDemoState(nowMs = Date.now()) {
   return {
     schemaVersion: 1,
     source: 'demo',
-    updatedAt: isoAgo(4),
+    updatedAt: isoAgo(3),
     machines,
     activity,
   };

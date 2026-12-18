@@ -157,6 +157,7 @@ test('API endpoints enforce auth, 503 when unconfigured, size limits, SSE snapsh
             { kind: 'agy', state: 'waiting', task: 'Checking prompt' },
             { kind: 'kimi', state: 'sleeping', task: 'Idle overnight' },
             { kind: 'hermes', state: 'error', task: 'Webhook timeout' },
+            { kind: 'grokbot', state: 'idle', task: 'Grok Bot is running · no task reported' },
           ],
         }),
       });
@@ -180,8 +181,13 @@ test('API endpoints enforce auth, 503 when unconfigured, size limits, SSE snapsh
       assert.equal(stateText.includes('secret-verify-token'), false);
       const state = JSON.parse(stateText);
       assert.equal(state.source, 'live');
+      assert.equal(state.summary.agentsTotal, 5);
       assert.equal(state.summary.error, 1);
       assert.equal(state.summary.working, 1);
+      assert.equal(state.summary.idle, 1);
+      const grokbot = state.machines[0].agents.find((a) => a.kind === 'grokbot');
+      assert.equal(grokbot?.name, 'Grok Bot');
+      assert.equal(grokbot?.state, 'idle');
     } finally {
       await app.close();
     }
@@ -198,6 +204,7 @@ test('API endpoints enforce auth, 503 when unconfigured, size limits, SSE snapsh
       assert.equal(state.source, 'live');
       assert.equal(state.machines[0].name, 'Percy-Win');
       assert.equal(state.machines[0].agents.find((a) => a.kind === 'hermes')?.state, 'error');
+      assert.equal(state.machines[0].agents.find((a) => a.kind === 'grokbot')?.name, 'Grok Bot');
     } finally {
       await restarted.app.close();
     }

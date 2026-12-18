@@ -1,4 +1,5 @@
 import React from 'react';
+import { AGENT_DISPLAY_NAMES } from '../types';
 import type { AgentKind, AgentState } from '../types';
 
 interface WorkstationSceneProps {
@@ -294,6 +295,120 @@ function CharacterBody({ kind, state }: { kind: AgentKind; state: AgentState }) 
     );
   }
 
+  if (kind === 'grokbot') {
+    const eyeFill = isError
+      ? '#ff5c72'
+      : isOffline
+        ? '#3b4859'
+        : isWaiting
+          ? '#ffb84d'
+          : '#39ff14';
+    const accentFill = isError
+      ? '#ff5c72'
+      : isOffline
+        ? '#33404f'
+        : isSleeping
+          ? '#8b74d6'
+          : '#2ee65c';
+    const dimAccentFill = isError
+      ? '#8a2335'
+      : isOffline
+        ? '#202936'
+        : isSleeping
+          ? '#4b3d7a'
+          : '#157532';
+    const glintFill = isWaiting ? '#fff0c2' : '#d6ffc2';
+
+    return (
+      <g className={bodyClass}>
+        {/* Dual angled rogue blade-horns with neon tips */}
+        <rect x="20" y="11" width="3" height="4" fill="#0c1118" />
+        <rect x="21" y="10" width="2" height="2" fill={accentFill} className={isWorking ? 'aw-anim-blink' : undefined} />
+        <rect x="22" y="14" width="3" height="5" fill="#18222e" />
+        <rect x="45" y="11" width="3" height="4" fill="#0c1118" />
+        <rect x="45" y="10" width="2" height="2" fill={accentFill} className={isWorking ? 'aw-anim-blink' : undefined} />
+        <rect x="43" y="14" width="3" height="5" fill="#18222e" />
+        {/* Low stealth crest ridge */}
+        <rect x="29" y="15" width="10" height="2" fill="#233140" />
+        <rect x="31" y="16" width="6" height="1" fill={accentFill} />
+        {/* Obsidian armored helmet */}
+        <rect x="22" y="17" width="24" height="17" fill="#0a0f15" />
+        <rect x="24" y="18" width="20" height="15" fill="#141d27" />
+        <rect x="24" y="18" width="20" height="2" fill="#2a3a4c" />
+        {/* Cheek armor neon vents */}
+        <rect x="22" y="25" width="2" height="5" fill={dimAccentFill} />
+        <rect x="22" y="26" width="1" height="2" fill={accentFill} />
+        <rect x="44" y="25" width="2" height="5" fill={dimAccentFill} />
+        <rect x="45" y="26" width="1" height="2" fill={accentFill} />
+        {/* Wraparound recessed cyber visor */}
+        <rect x="24" y="21" width="20" height="9" fill="#05080d" />
+        <rect x="24" y="21" width="20" height="1" fill="#233242" />
+        {isSleeping ? (
+          <>
+            <rect x="27" y="26" width="5" height="2" fill="#9a82e8" />
+            <rect x="36" y="26" width="5" height="2" fill="#9a82e8" />
+          </>
+        ) : (
+          <>
+            {/* Sharp slanted rogue optics + bridge scanline */}
+            <rect x="26" y="23" width="3" height="2" fill={eyeFill} />
+            <rect x="28" y="25" width="4" height="2" fill={eyeFill} />
+            <rect x="39" y="23" width="3" height="2" fill={eyeFill} />
+            <rect x="36" y="25" width="4" height="2" fill={eyeFill} />
+            <rect x="32" y="25" width="4" height="1" fill={dimAccentFill} />
+            {!isOffline && !isError && (
+              <>
+                <rect x="27" y="24" width="1" height="1" fill={glintFill} />
+                <rect x="40" y="24" width="1" height="1" fill={glintFill} />
+              </>
+            )}
+          </>
+        )}
+        {/* Cyber jaw LED grille */}
+        <rect x="29" y="31" width="2" height="1" fill={dimAccentFill} />
+        <rect x="33" y="31" width="2" height="1" fill={accentFill} />
+        <rect x="37" y="31" width="2" height="1" fill={dimAccentFill} />
+        {/* Neck & power conduit */}
+        <rect x="30" y="34" width="8" height="2" fill="#1c2735" />
+        <rect x="33" y="34" width="2" height="2" fill={accentFill} />
+        {/* Matte-black armored rogue torso & pauldrons */}
+        <rect x="20" y="36" width="28" height="12" fill="#0a0f15" />
+        <rect x="22" y="36" width="24" height="11" fill="#151f2b" />
+        <rect x="22" y="36" width="24" height="2" fill="#273647" />
+        {/* Neon pauldron trims */}
+        <rect x="21" y="37" width="3" height="2" fill={accentFill} />
+        <rect x="44" y="37" width="3" height="2" fill={accentFill} />
+        {/* Chest reactor core & circuit traces */}
+        <rect x="30" y="39" width="8" height="6" fill="#070b10" />
+        <rect x="32" y="40" width="4" height="4" fill={eyeFill} />
+        {!isOffline && !isError && !isSleeping && (
+          <rect x="33" y="41" width="2" height="2" fill={glintFill} />
+        )}
+        <rect x="25" y="40" width="2" height="2" fill={dimAccentFill} />
+        <rect x="27" y="42" width="2" height="2" fill={dimAccentFill} />
+        <rect x="41" y="40" width="2" height="2" fill={dimAccentFill} />
+        <rect x="39" y="42" width="2" height="2" fill={dimAccentFill} />
+        {/* Arms */}
+        {isWaiting ? (
+          <>
+            <rect x="17" y="21" width="4" height="15" fill="#151f2b" />
+            <rect x="17" y="18" width="5" height="4" fill={eyeFill} />
+            <rect x="46" y="39" width="4" height="8" fill="#151f2b" />
+          </>
+        ) : (
+          <>
+            <rect x="18" y="39" width="4" height="8" fill="#182433" />
+            <rect x="18" y="44" width="4" height="2" fill={dimAccentFill} />
+            <g className={isWorking ? 'aw-anim-hand' : undefined}>
+              <rect x="44" y="39" width="6" height="6" fill="#1c2a3a" />
+              <rect x="46" y="41" width="3" height="2" fill={accentFill} />
+            </g>
+          </>
+        )}
+      </g>
+    );
+  }
+
   // Hermes (Winged Messenger)
   const eyeFill = isError ? '#ff5c72' : isOffline ? '#4a5366' : '#18243d';
   return (
@@ -357,9 +472,12 @@ function DeskAndMonitor({ kind, state }: { kind: AgentKind; state: AgentState })
   const isError = state === 'error';
   const isOffline = state === 'offline';
 
-  const deskTop = kind === 'codex' || kind === 'agy' ? '#42557d' : '#7a523c';
-  const deskFront = kind === 'codex' || kind === 'agy' ? '#2c3b5c' : '#57392a';
-  const deskLeg = kind === 'codex' || kind === 'agy' ? '#1e2942' : '#3d261b';
+  const deskTop =
+    kind === 'grokbot' ? '#243140' : kind === 'codex' || kind === 'agy' ? '#42557d' : '#7a523c';
+  const deskFront =
+    kind === 'grokbot' ? '#131b26' : kind === 'codex' || kind === 'agy' ? '#2c3b5c' : '#57392a';
+  const deskLeg =
+    kind === 'grokbot' ? '#0b1018' : kind === 'codex' || kind === 'agy' ? '#1e2942' : '#3d261b';
 
   const screenBg = isOffline
     ? '#0a0f1a'
@@ -367,7 +485,9 @@ function DeskAndMonitor({ kind, state }: { kind: AgentKind; state: AgentState })
       ? '#3a0e1a'
       : isSleeping
         ? '#141530'
-        : '#0c1f33';
+        : kind === 'grokbot'
+          ? '#071c12'
+          : '#0c1f33';
 
   return (
     <g>
@@ -382,10 +502,17 @@ function DeskAndMonitor({ kind, state }: { kind: AgentKind; state: AgentState })
       {/* Monitor screen content by state */}
       {isWorking && (
         <g className="aw-anim-screen">
-          <rect x="62" y="30" width="10" height="2" fill="#44f2c3" />
-          <rect x="62" y="33" width="14" height="2" fill="#7cc6ff" />
-          <rect x="62" y="36" width="8" height="2" fill="#ffd66b" />
-          <rect x="72" y="36" width="2" height="2" fill="#44f2c3" className="aw-anim-blink" />
+          <rect x="62" y="30" width="10" height="2" fill={kind === 'grokbot' ? '#39ff14' : '#44f2c3'} />
+          <rect x="62" y="33" width="14" height="2" fill={kind === 'grokbot' ? '#7dff6b' : '#7cc6ff'} />
+          <rect x="62" y="36" width="8" height="2" fill={kind === 'grokbot' ? '#22c55e' : '#ffd66b'} />
+          <rect
+            x="72"
+            y="36"
+            width="2"
+            height="2"
+            fill={kind === 'grokbot' ? '#39ff14' : '#44f2c3'}
+            className="aw-anim-blink"
+          />
         </g>
       )}
       {isWaiting && (
@@ -464,10 +591,28 @@ function DeskAndMonitor({ kind, state }: { kind: AgentKind; state: AgentState })
           <rect x="83" y="45" width="3" height="1" fill="#2992a8" />
         </g>
       )}
+      {kind === 'grokbot' && (
+        /* Neon-green cyber MCP relay beacon */
+        <g>
+          <rect x="81" y="44" width="7" height="4" fill="#0d131c" />
+          <rect x="82" y="44" width="5" height="1" fill="#263647" />
+          <g className={isWorking ? 'aw-anim-float' : undefined}>
+            <rect x="82" y="38" width="5" height="5" fill={isOffline ? '#2c3747' : '#148735'} />
+            <rect x="83" y="39" width="3" height="3" fill={isOffline ? '#3f4c5e' : '#39ff14'} />
+            {!isOffline && <rect x="83" y="39" width="1" height="1" fill="#d8ffc7" />}
+          </g>
+        </g>
+      )}
 
       {/* Main workstation desk surface */}
       <rect x="10" y="48" width="78" height="4" fill={deskTop} />
-      <rect x="10" y="48" width="78" height="1" fill="rgba(255,255,255,0.16)" />
+      <rect
+        x="10"
+        y="48"
+        width="78"
+        height="1"
+        fill={kind === 'grokbot' && !isOffline ? 'rgba(57,255,20,0.45)' : 'rgba(255,255,255,0.16)'}
+      />
       <rect x="12" y="52" width="74" height="4" fill={deskFront} />
       {/* Desk legs */}
       <rect x="14" y="56" width="5" height="11" fill={deskLeg} />
@@ -604,7 +749,7 @@ export const PixelWorkstationScene = React.memo(function PixelWorkstationScene({
       viewBox="0 0 132 62"
       shapeRendering="crispEdges"
       role="img"
-      aria-label={`${kind} workstation (${state})`}
+      aria-label={`${AGENT_DISPLAY_NAMES[kind]} workstation (${state})`}
     >
       {/* Back wall & floor plinth (wide 132x62 pixel workshop bay) */}
       <rect x="0" y="0" width="132" height="46" fill="#131c35" />

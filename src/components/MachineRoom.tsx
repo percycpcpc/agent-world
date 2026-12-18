@@ -138,7 +138,7 @@ export function MachineRoom({ machine, nowMs, selectedKey, onSelectAgent }: Mach
 
       {/* Room Floor & Agent Workstations */}
       <div className="aw-room-floor">
-        <div className="aw-workstations-grid">
+        <div className="aw-workstations-grid" data-agent-count={machine.agents.length}>
           {machine.agents.map((agent) => {
             const key = `${machine.id}:${agent.kind}`;
             const isSelected = selectedKey === key;

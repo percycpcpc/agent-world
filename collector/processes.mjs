@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
-const AGENT_KINDS = Object.freeze(['codex', 'agy', 'kimi', 'hermes']);
+const AGENT_KINDS = Object.freeze(['codex', 'agy', 'kimi', 'hermes', 'grokbot']);
 
 const COLLECTOR_SELF_RE =
   /(?:^|[\\/\s"'])(?:agent-world[\\/])?collector[\\/]index\.mjs(?:\s|["']|$)|AGENT_WORLD_URL/i;
@@ -55,9 +55,25 @@ const PYTHON_EXECUTABLES = new Set([
   'py.exe',
 ]);
 
+const NODE_LIKE_EXECUTABLES = new Set([
+  'node',
+  'node.exe',
+  'bun',
+  'bun.exe',
+  'deno',
+  'deno.exe',
+]);
+
+const CMD_EXECUTABLES = new Set(['cmd', 'cmd.exe']);
+const POWERSHELL_EXECUTABLES = new Set(['powershell', 'powershell.exe', 'pwsh', 'pwsh.exe']);
+const POSIX_SHELL_EXECUTABLES = new Set(['sh', 'bash', 'zsh']);
+const NODE_INLINE_EVAL_FLAGS = new Set(['-e', '--eval', '-p', '--print']);
+
 const VERSIONED_PYTHON_RE = /^pythonw?3(?:\.\d+)?(?:\.exe)?$/i;
 
 const NODE_IMPORT_FLAG_RE = /^--(?:import|loader|require)=(.+)$/i;
+const UNQUOTED_LEADING_EXE_RE =
+  /^(?:(?:[a-z]:[\\/]|\\\\)[^"'*?<>|\r\n]*?\.exe|grok\s+bot\.exe)(?=\s|$)/i;
 
 const TEST_OR_CONFIG_FILE_RE = /(?:^test_|\.(?:test|spec|config)\.[^.]+$)/i;
 const IGNORED_PATH_SEGMENT_RE = /(?:^|[\\/])(?:test|tests|__tests__|spec|specs|docs)(?:[\\/]|$)/i;
@@ -78,6 +94,11 @@ const HERMES_QUALIFIED_SUBPATH_MATCH_RE = /(?:^|[\\/])hermes[_-](?:cli|agent|dae
 const HERMES_ENTRY_SUBPATH_RE =
   /^(?:(?:src|dist|bin|lib|cli|app|gateway|daemon|agent)[\\/])?(?:main|__main__|index|cli|gateway|daemon|agent|bot|app|server|worker|run|runner)$/i;
 const SCRIPT_EXT_RE = /\.(?:mjs|cjs|js|py|ts)$/i;
+const ANY_SCRIPT_EXT_RE = /\.(?:mjs|cjs|js|ts|py|ps1|cmd|bat|sh)$/i;
+const GROKBOT_SUBPATH_MATCH_RE =
+  /(?:^|[\\/])(?:grok[_-]?bot(?:[_-](?:cli(?:[_-]mcp)?|mcp|agent))?|gbot)[\\/](.+)$/i;
+const GROKBOT_ENTRY_SUBPATH_RE =
+  /^(?:(?:src|dist|build|bin|lib|cli)[\\/]){0,2}(?:cli|index|main|bin|grokbot|gbot|app|server|mcp)(?:\.(?:mjs|cjs|js|ts|py))?$/i;
 
 function isPythonExecutable(execName) {
   return Boolean(execName) && (PYTHON_EXECUTABLES.has(execName) || VERSIONED_PYTHON_RE.test(execName));
@@ -125,6 +146,32 @@ function isHermesModuleToken(token, base, afterPythonModuleFlag) {
   return HERMES_BARE_SUBPATH_RE.test(token);
 }
 
+function isGrokbotSubpathToken(token, base) {
+  if (!token || TEST_OR_CONFIG_FILE_RE.test(base)) {
+    return false;
+  }
+
+  const match = GROKBOT_SUBPATH_MATCH_RE.exec(token);
+  if (!match) {
+    return false;
+  }
+
+  const subPath = match[1];
+  if (IGNORED_PATH_SEGMENT_RE.test(subPath)) {
+    return false;
+  }
+
+  return GROKBOT_ENTRY_SUBPATH_RE.test(subPath);
+}
+
+function extractLeadingUnquotedExe(commandLine) {
+  if (!commandLine || commandLine.startsWith('"') || commandLine.startsWith("'")) {
+    return '';
+  }
+  const match = UNQUOTED_LEADING_EXE_RE.exec(commandLine);
+  return match ? basenameOf(match[0]) : '';
+}
+
 const AGENT_MATCHERS = Object.freeze({
   codex: {
     execRe: /^codex(?:-(?:cli|agent|tui|rs))?(?:\.(?:exe|cmd|bat|ps1|mjs|js|py))?$/i,
@@ -146,6 +193,12 @@ const AGENT_MATCHERS = Object.freeze({
     execRe: /^hermes(?:[_-](?:cli|agent|daemon|bot))?(?:\.(?:exe|cmd|bat|ps1|mjs|cjs|js|ts|py))?$/i,
     tokenRe:
       /(?:^|[\\/])hermes(?:[_-](?:cli|agent|daemon|bot))?(?:\.(?:exe|cmd|bat|ps1|mjs|cjs|js|ts|py))?$/i,
+  },
+  grokbot: {
+    execRe:
+      /^(?:grok\s+bot(?:\.exe)?|(?:grok[_-]?bot(?:[_-](?:cli(?:[_-]mcp)?|mcp|agent))?|gbot)(?:\.(?:exe|cmd|bat|ps1|mjs|cjs|js|ts|py))?)$/i,
+    tokenRe:
+      /(?:^|[\\/])(?:grok\s+bot(?:\.exe)?|(?:grok[_-]?bot(?:[_-](?:cli(?:[_-]mcp)?|mcp|agent))?|gbot)(?:\.(?:exe|cmd|bat|ps1|mjs|cjs|js|ts|py))?)$/i,
   },
 });
 
@@ -171,7 +224,7 @@ function basenameOf(token) {
   return parts[parts.length - 1] || cleaned;
 }
 
-export function classifyProcess(proc, excludedPids = new Set()) {
+function classifyProcessInternal(proc, excludedPids = new Set(), depth = 0) {
   if (!proc || typeof proc !== 'object') {
     return null;
   }
@@ -188,10 +241,11 @@ export function classifyProcess(proc, excludedPids = new Set()) {
   }
 
   const tokens = tokenizeCommandLine(commandLine);
-  const firstToken = tokens[0] ? basenameOf(tokens[0]) : name;
+  const leadingUnquotedExe = extractLeadingUnquotedExe(commandLine);
+  const firstToken = leadingUnquotedExe || (tokens[0] ? basenameOf(tokens[0]) : name);
   const execName = (name || firstToken || '').toLowerCase();
 
-  // 1. Direct executable match (e.g. codex.exe, agy, kimi, hermes)
+  // 1. Direct executable match (e.g. codex.exe, agy, kimi, hermes, Grok Bot.exe, grokbot, gbot)
   for (const kind of AGENT_KINDS) {
     const matcher = AGENT_MATCHERS[kind];
     if (
@@ -205,27 +259,92 @@ export function classifyProcess(proc, excludedPids = new Set()) {
   // 2. Interpreter/launcher running an agent script or package (e.g. node .../codex/bin/codex.js, uvx kimi-cli)
   const firstTokenLower = firstToken.toLowerCase();
   if (isLauncherExecutable(execName) || isLauncherExecutable(firstTokenLower)) {
-    const isPythonLauncher = isPythonExecutable(execName) || isPythonExecutable(firstTokenLower);
+    const launcher = isLauncherExecutable(execName) ? execName : firstTokenLower;
+    let isPythonLauncher = isPythonExecutable(launcher);
+    let isNodeLikeLauncher = NODE_LIKE_EXECUTABLES.has(launcher);
+    const isCmdLauncher = CMD_EXECUTABLES.has(launcher);
+    const isPowerShellLauncher = POWERSHELL_EXECUTABLES.has(launcher);
+    const isPosixShellLauncher = POSIX_SHELL_EXECUTABLES.has(launcher);
+
     // Inspect the first few positional arguments (skip flags like -m, --yes, etc.)
     let inspectedArgs = 0;
     let afterPythonModuleFlag = false;
+    let afterNodePreloadFlag = false;
+    let afterShellCommandFlag = false;
+
     for (let i = 1; i < tokens.length && inspectedArgs < 5; i += 1) {
       const rawToken = tokens[i];
       if (!rawToken) {
         continue;
       }
 
+      const lowerRaw = rawToken.toLowerCase();
+
+      if (isCmdLauncher && !afterShellCommandFlag && /^\/[a-z]$/i.test(rawToken)) {
+        if (lowerRaw === '/c' || lowerRaw === '/k') {
+          afterShellCommandFlag = true;
+        }
+        continue;
+      }
+
+      if (isPowerShellLauncher && !afterShellCommandFlag) {
+        if (lowerRaw === '-encodedcommand' || lowerRaw === '-enc') {
+          break;
+        }
+        if (lowerRaw === '-command' || lowerRaw === '-c') {
+          afterShellCommandFlag = true;
+          continue;
+        }
+      }
+
+      if (
+        isPosixShellLauncher &&
+        !afterShellCommandFlag &&
+        (lowerRaw === '-c' || lowerRaw === '-lc')
+      ) {
+        afterShellCommandFlag = true;
+        continue;
+      }
+
+      if (isPythonLauncher && lowerRaw === '-c') {
+        break;
+      }
+
+      if (isNodeLikeLauncher && NODE_INLINE_EVAL_FLAGS.has(lowerRaw)) {
+        break;
+      }
+
+      if (
+        isNodeLikeLauncher &&
+        (lowerRaw === '-r' ||
+          lowerRaw === '--require' ||
+          lowerRaw === '--import' ||
+          lowerRaw === '--loader')
+      ) {
+        afterNodePreloadFlag = true;
+        continue;
+      }
+
       let token = rawToken;
       let isPythonModuleArg = afterPythonModuleFlag;
+      let isLoaderFlag = afterNodePreloadFlag;
+      const isShellCommandArg = afterShellCommandFlag;
       afterPythonModuleFlag = false;
+      afterNodePreloadFlag = false;
+      afterShellCommandFlag = false;
 
       if (rawToken === '-m') {
         afterPythonModuleFlag = true;
         continue;
       }
 
-      if (rawToken.startsWith('-')) {
-        if (isPythonLauncher && rawToken.startsWith('-m') && !rawToken.startsWith('--') && rawToken.length > 2) {
+      if (rawToken.startsWith('-') && !isShellCommandArg) {
+        if (
+          isPythonLauncher &&
+          rawToken.startsWith('-m') &&
+          !rawToken.startsWith('--') &&
+          rawToken.length > 2
+        ) {
           token = rawToken.slice(2);
           isPythonModuleArg = true;
         } else {
@@ -235,6 +354,7 @@ export function classifyProcess(proc, excludedPids = new Set()) {
           }
           token = importFlagMatch[1];
           isPythonModuleArg = false;
+          isLoaderFlag = true;
         }
       }
 
@@ -249,9 +369,12 @@ export function classifyProcess(proc, excludedPids = new Set()) {
       if (isHermesModuleToken(token, base, isPythonModuleArg)) {
         return 'hermes';
       }
-      // Also allow explicit sub-path like .../codex/cli.js or .../hermes-agent/main.py
+      if (isGrokbotSubpathToken(token, base)) {
+        return 'grokbot';
+      }
+      // Also allow explicit sub-path like .../codex/cli.js
       for (const kind of AGENT_KINDS) {
-        if (kind === 'hermes') {
+        if (kind === 'hermes' || kind === 'grokbot') {
           continue;
         }
         const segmentRe = new RegExp(
@@ -262,10 +385,46 @@ export function classifyProcess(proc, excludedPids = new Set()) {
           return kind;
         }
       }
+
+      if (isShellCommandArg) {
+        if (depth === 0 && /\s/.test(token)) {
+          return classifyProcessInternal(
+            { pid: NaN, name: '', commandLine: token },
+            excludedPids,
+            depth + 1,
+          );
+        }
+        const baseLower = base.toLowerCase();
+        if (isLauncherExecutable(baseLower)) {
+          isPythonLauncher = isPythonExecutable(baseLower);
+          isNodeLikeLauncher = NODE_LIKE_EXECUTABLES.has(baseLower);
+          continue;
+        }
+        break;
+      }
+
+      const baseLower = base.toLowerCase();
+      if (isLauncherExecutable(baseLower)) {
+        if (isPythonExecutable(baseLower)) {
+          isPythonLauncher = true;
+        }
+        if (NODE_LIKE_EXECUTABLES.has(baseLower)) {
+          isNodeLikeLauncher = true;
+        }
+        continue;
+      }
+
+      if (isPythonModuleArg || (!isLoaderFlag && ANY_SCRIPT_EXT_RE.test(base))) {
+        break;
+      }
     }
   }
 
   return null;
+}
+
+export function classifyProcess(proc, excludedPids = new Set()) {
+  return classifyProcessInternal(proc, excludedPids, 0);
 }
 
 export function detectAgentsFromProcessList(processes, excludedPids = new Set()) {

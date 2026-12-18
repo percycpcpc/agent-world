@@ -29,8 +29,16 @@ test('fresh install seeds demo world and never overwrites persisted live state',
     assert.equal(demoSnap.source, 'demo');
     assert.equal(demoSnap.machines.length, 1);
     assert.equal(demoSnap.machines[0].name, 'Percy-Win');
-    assert.equal(demoSnap.summary.online, 4);
-    assert.equal(demoSnap.summary.working, 1);
+    assert.equal(demoSnap.machines[0].agents.length, 5);
+    assert.deepEqual(
+      demoSnap.machines[0].agents.map((a) => a.kind),
+      ['codex', 'agy', 'kimi', 'hermes', 'grokbot'],
+    );
+    assert.equal(demoSnap.machines[0].agents[4].name, 'Grok Bot');
+    assert.equal(demoSnap.machines[0].agents[4].state, 'working');
+    assert.equal(demoSnap.summary.agentsTotal, 5);
+    assert.equal(demoSnap.summary.online, 5);
+    assert.equal(demoSnap.summary.working, 2);
     assert.equal(demoSnap.summary.waiting, 1);
     assert.equal(demoSnap.summary.sleeping, 1);
     assert.equal(demoSnap.summary.idle, 1);
@@ -67,6 +75,15 @@ test('fresh install seeds demo world and never overwrites persisted live state',
           startedAt: null,
           lastSeenAt: new Date(fakeNow).toISOString(),
         },
+        {
+          kind: 'grokbot',
+          name: 'Grok Bot',
+          state: 'idle',
+          task: 'Grok Bot is running · no task reported',
+          step: 'Background process only; task activity requires a local hook',
+          startedAt: null,
+          lastSeenAt: new Date(fakeNow).toISOString(),
+        },
       ],
       activity: [],
     });
@@ -86,7 +103,11 @@ test('fresh install seeds demo world and never overwrites persisted live state',
     assert.equal(liveSnap.source, 'live');
     assert.equal(liveSnap.machines.length, 1);
     assert.equal(liveSnap.machines[0].id, 'lab-node-1');
-    assert.equal(liveSnap.machines[0].agents[0].kind, 'codex');
+    assert.deepEqual(
+      liveSnap.machines[0].agents.map((a) => a.kind),
+      ['codex', 'kimi', 'grokbot'],
+    );
+    assert.equal(liveSnap.machines[0].agents[2].name, 'Grok Bot');
   });
 });
 

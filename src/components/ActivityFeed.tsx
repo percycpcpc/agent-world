@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { AGENT_DISPLAY_NAMES } from '../types';
 import type { WorldActivityEntry } from '../types';
 import { formatExactTime, formatRelativeTime } from '../utils/time';
 
@@ -69,7 +70,9 @@ export function ActivityFeed({ entries, nowMs }: ActivityFeedProps) {
             <li key={entry.id} className={`aw-feed-item aw-lvl-${entry.level}`}>
               <div className="aw-feed-item-meta">
                 <span className="aw-feed-badge">
-                  {entry.agentKind ? entry.agentKind.toUpperCase() : entry.machineName}
+                  {entry.agentKind
+                    ? AGENT_DISPLAY_NAMES[entry.agentKind].toUpperCase()
+                    : entry.machineName}
                 </span>
                 <span className="aw-feed-machine">{entry.machineName}</span>
                 <time

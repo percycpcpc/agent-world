@@ -1,4 +1,4 @@
-export type AgentKind = 'codex' | 'agy' | 'kimi' | 'hermes';
+export type AgentKind = 'codex' | 'agy' | 'kimi' | 'hermes' | 'grokbot';
 
 export type AgentState = 'working' | 'waiting' | 'idle' | 'sleeping' | 'error' | 'offline';
 
@@ -74,11 +74,20 @@ export interface WorldStateSnapshot {
 
 export type ConnectionStatus = 'connecting' | 'live' | 'polling' | 'offline';
 
+export const AGENT_DISPLAY_NAMES: Record<AgentKind, string> = {
+  codex: 'Codex',
+  agy: 'Agy',
+  kimi: 'Kimi',
+  hermes: 'Hermes',
+  grokbot: 'Grok Bot',
+};
+
 export const AGENT_ROLE_LABELS: Record<AgentKind, string> = {
   codex: 'Engineer',
   agy: 'Space Mage',
   kimi: 'Moon Rabbit',
   hermes: 'Messenger',
+  grokbot: 'Rogue Bot',
 };
 
 export const AGENT_STATE_LABELS: Record<AgentState, string> = {

@@ -18,5 +18,10 @@
     "state": "idle",
     "task": "Watching inbox & telemetry",
     "step": "Standing by"
+  },
+  "grokbot": {
+    "state": "working",
+    "task": "Running MCP tool diagnostics",
+    "step": "Streaming grokbot-cli-mcp output"
   }
 }

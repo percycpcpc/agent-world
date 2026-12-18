@@ -1,4 +1,4 @@
-export const AGENT_KINDS = Object.freeze(['codex', 'agy', 'kimi', 'hermes']);
+export const AGENT_KINDS = Object.freeze(['codex', 'agy', 'kimi', 'hermes', 'grokbot']);
 
 export const AGENT_STATES = Object.freeze([
   'working',
@@ -16,6 +16,7 @@ export const AGENT_DEFAULT_NAMES = Object.freeze({
   agy: 'Agy',
   kimi: 'Kimi',
   hermes: 'Hermes',
+  grokbot: 'Grok Bot',
 });
 
 export const AGENT_ROLES = Object.freeze({
@@ -23,6 +24,7 @@ export const AGENT_ROLES = Object.freeze({
   agy: 'Space Mage',
   kimi: 'Moon Rabbit',
   hermes: 'Messenger',
+  grokbot: 'Rogue Bot',
 });
 
 export const LIMITS = Object.freeze({

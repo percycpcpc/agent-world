@@ -14,6 +14,7 @@ const AGENT_META = Object.freeze([
   { kind: 'agy', defaultName: 'Agy' },
   { kind: 'kimi', defaultName: 'Kimi' },
   { kind: 'hermes', defaultName: 'Hermes' },
+  { kind: 'grokbot', defaultName: 'Grok Bot' },
 ]);
 
 const MIN_INTERVAL_MS = 5_000;

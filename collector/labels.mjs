@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 
-const VALID_KINDS = new Set(['codex', 'agy', 'kimi', 'hermes']);
+const VALID_KINDS = new Set(['codex', 'agy', 'kimi', 'hermes', 'grokbot']);
 const VALID_STATES = new Set(['working', 'waiting', 'idle', 'sleeping', 'error', 'offline']);
 
 function cleanString(value, maxLen) {

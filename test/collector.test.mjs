@@ -323,12 +323,13 @@ test('buildSnapshotPayload combines process detection and optional label overrid
   });
 
   assert.equal(payload.machine.id, 'percy-win');
-  assert.equal(payload.agents.length, 4);
+  assert.equal(payload.agents.length, 5);
 
   const codex = payload.agents.find((a) => a.kind === 'codex');
   const agy = payload.agents.find((a) => a.kind === 'agy');
   const kimi = payload.agents.find((a) => a.kind === 'kimi');
   const hermes = payload.agents.find((a) => a.kind === 'hermes');
+  const grokbot = payload.agents.find((a) => a.kind === 'grokbot');
 
   assert.equal(codex?.state, 'working');
   assert.equal(codex?.task, 'Auditing API validation');
@@ -343,6 +344,496 @@ test('buildSnapshotPayload combines process detection and optional label overrid
   assert.notEqual(hermes?.state, 'working');
   assert.equal(hermes?.task, 'Hermes is running · no task reported');
   assert.equal(hermes?.step, 'Background process only; task activity requires a local hook');
+  assert.equal(grokbot?.name, 'Grok Bot');
+  assert.equal(grokbot?.state, 'offline');
+  assert.equal(grokbot?.task, 'Grok Bot is not running on this machine');
+  assert.equal(grokbot?.step, 'No local process detected');
+});
+
+test('classifyProcess detects Grok Bot desktop app, grokbot CLI, and gbot CLI while rejecting false positives', () => {
+  const selfPid = 9999;
+  const excluded = new Set([selfPid]);
+
+  // 1. Windows desktop app named 'Grok Bot.exe' (main process + Electron subprocesses)
+  assert.equal(
+    classifyProcess(
+      {
+        pid: 7001,
+        name: 'Grok Bot.exe',
+        commandLine: '"C:\\Users\\Crimson\\AppData\\Local\\Programs\\Grok Bot\\Grok Bot.exe"',
+      },
+      excluded,
+    ),
+    'grokbot',
+  );
+  assert.equal(
+    classifyProcess(
+      {
+        pid: 7002,
+        name: 'Grok Bot.exe',
+        commandLine:
+          '"C:\\Users\\Crimson\\AppData\\Local\\Programs\\Grok Bot\\Grok Bot.exe" --type=renderer --lang=en-US',
+      },
+      excluded,
+    ),
+    'grokbot',
+  );
+  assert.equal(
+    classifyProcess(
+      {
+        pid: 7003,
+        name: 'Grok Bot.exe',
+        commandLine:
+          '"C:\\Program Files\\Grok Bot\\Grok Bot.exe" --type=utility --utility-sub-type=network.mojom.NetworkService',
+      },
+      excluded,
+    ),
+    'grokbot',
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7004, name: 'Grok Bot.exe', commandLine: '' },
+      excluded,
+    ),
+    'grokbot',
+  );
+  assert.equal(
+    classifyProcess(
+      {
+        pid: 7005,
+        name: '',
+        commandLine: 'C:\\Program Files\\Grok Bot\\Grok Bot.exe --type=gpu-process',
+      },
+      excluded,
+    ),
+    'grokbot',
+  );
+
+  // 2. 'grokbot' CLI including node .../node_modules/grokbot-cli-mcp/dist/cli.js
+  assert.equal(
+    classifyProcess(
+      { pid: 7010, name: 'grokbot.exe', commandLine: 'grokbot.exe chat' },
+      excluded,
+    ),
+    'grokbot',
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7011, name: 'grokbot', commandLine: '/usr/local/bin/grokbot --mcp' },
+      excluded,
+    ),
+    'grokbot',
+  );
+  assert.equal(
+    classifyProcess(
+      {
+        pid: 7012,
+        name: 'node.exe',
+        commandLine:
+          'node.exe "C:\\Users\\Crimson\\AppData\\Roaming\\npm\\node_modules\\grokbot-cli-mcp\\dist\\cli.js"',
+      },
+      excluded,
+    ),
+    'grokbot',
+  );
+  assert.equal(
+    classifyProcess(
+      {
+        pid: 7013,
+        name: 'node',
+        commandLine: 'node /usr/local/lib/node_modules/grokbot-cli-mcp/dist/cli.js --stdio',
+      },
+      excluded,
+    ),
+    'grokbot',
+  );
+  assert.equal(
+    classifyProcess(
+      {
+        pid: 7014,
+        name: 'node',
+        commandLine:
+          'node --max-old-space-size=4096 /Users/dev/.npm/_npx/1234/node_modules/grokbot-cli-mcp/dist/cli.js',
+      },
+      excluded,
+    ),
+    'grokbot',
+  );
+  assert.equal(
+    classifyProcess(
+      {
+        pid: 7015,
+        name: 'cmd.exe',
+        commandLine: 'cmd.exe /d /s /c "C:\\Users\\Crimson\\AppData\\Roaming\\npm\\grokbot.cmd" status',
+      },
+      excluded,
+    ),
+    'grokbot',
+  );
+  assert.equal(
+    classifyProcess(
+      {
+        pid: 7016,
+        name: 'powershell.exe',
+        commandLine:
+          'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\\Users\\Crimson\\AppData\\Roaming\\npm\\grokbot.ps1"',
+      },
+      excluded,
+    ),
+    'grokbot',
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7017, name: 'npx.cmd', commandLine: 'npx.cmd --yes grokbot-cli-mcp' },
+      excluded,
+    ),
+    'grokbot',
+  );
+
+  // 3. 'gbot' CLI
+  assert.equal(
+    classifyProcess(
+      { pid: 7020, name: 'gbot', commandLine: '/usr/local/bin/gbot ask "hello"' },
+      excluded,
+    ),
+    'grokbot',
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7021, name: 'gbot.exe', commandLine: '"C:\\Tools\\gbot.exe" --version' },
+      excluded,
+    ),
+    'grokbot',
+  );
+  assert.equal(
+    classifyProcess(
+      {
+        pid: 7022,
+        name: 'cmd.exe',
+        commandLine: 'cmd.exe /c "C:\\Users\\Crimson\\AppData\\Roaming\\npm\\gbot.cmd" chat',
+      },
+      excluded,
+    ),
+    'grokbot',
+  );
+  assert.equal(
+    classifyProcess(
+      {
+        pid: 7023,
+        name: 'node',
+        commandLine: 'node /usr/local/lib/node_modules/gbot/dist/cli.js',
+      },
+      excluded,
+    ),
+    'grokbot',
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7024, name: 'bash', commandLine: 'bash -c "gbot --stdio"' },
+      excluded,
+    ),
+    'grokbot',
+  );
+
+  // 4. Self-exclusion & false positives must return null
+  assert.equal(
+    classifyProcess(
+      { pid: selfPid, name: 'Grok Bot.exe', commandLine: '"C:\\Program Files\\Grok Bot\\Grok Bot.exe"' },
+      excluded,
+    ),
+    null,
+  );
+  assert.equal(
+    classifyProcess(
+      {
+        pid: 7100,
+        name: 'node.exe',
+        commandLine:
+          'node.exe /opt/grokbot-cli-mcp/dist/cli.js --env AGENT_WORLD_URL=http://localhost:3000',
+      },
+      excluded,
+    ),
+    null,
+  );
+  assert.equal(
+    classifyProcess({ pid: 7101, name: 'grok.exe', commandLine: 'grok.exe --pattern nginx' }, excluded),
+    null,
+  );
+  assert.equal(
+    classifyProcess({ pid: 7102, name: 'ngrok.exe', commandLine: 'ngrok.exe http 3000' }, excluded),
+    null,
+  );
+  assert.equal(
+    classifyProcess({ pid: 7103, name: 'mygrokbot.exe', commandLine: 'mygrokbot.exe' }, excluded),
+    null,
+  );
+  assert.equal(
+    classifyProcess({ pid: 7104, name: 'gbot2.exe', commandLine: 'gbot2.exe' }, excluded),
+    null,
+  );
+  assert.equal(
+    classifyProcess({ pid: 7105, name: 'bigbot.exe', commandLine: 'bigbot.exe run' }, excluded),
+    null,
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7106, name: 'Grok Bot Setup.exe', commandLine: '"C:\\Downloads\\Grok Bot Setup.exe"' },
+      excluded,
+    ),
+    null,
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7107, name: 'Code.exe', commandLine: '"C:\\Program Files\\VS Code\\Code.exe" C:\\Projects\\grokbot-cli-mcp' },
+      excluded,
+    ),
+    null,
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7108, name: 'notepad.exe', commandLine: 'notepad.exe "Grok Bot.exe.txt"' },
+      excluded,
+    ),
+    null,
+  );
+  assert.equal(
+    classifyProcess(
+      {
+        pid: 7109,
+        name: '',
+        commandLine: 'C:\\Windows\\notepad.exe C:\\Program Files\\Grok Bot\\Grok Bot.exe',
+      },
+      excluded,
+    ),
+    null,
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7110, name: 'node.exe', commandLine: 'node.exe server.js --config grokbot.json' },
+      excluded,
+    ),
+    null,
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7111, name: 'python.exe', commandLine: 'python.exe read_logs.py gbot.log' },
+      excluded,
+    ),
+    null,
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7112, name: 'node.exe', commandLine: 'node.exe scripts/check.js gbot' },
+      excluded,
+    ),
+    null,
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7113, name: 'python.exe', commandLine: 'python.exe helper.py grokbot' },
+      excluded,
+    ),
+    null,
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7114, name: 'node.exe', commandLine: 'node.exe --test C:\\Projects\\grokbot-cli-mcp\\tests\\cli.test.mjs' },
+      excluded,
+    ),
+    null,
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7115, name: 'node', commandLine: 'node /opt/grokbot-cli-mcp/docs/build.js' },
+      excluded,
+    ),
+    null,
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7116, name: 'node', commandLine: 'node /opt/grokbot-cli-mcp/grokbot.config.js' },
+      excluded,
+    ),
+    null,
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7117, name: 'node', commandLine: 'node /srv/grokbot-docs/server.js' },
+      excluded,
+    ),
+    null,
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7118, name: 'node.exe', commandLine: 'node.exe -e "console.log(\'gbot\')"' },
+      excluded,
+    ),
+    null,
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7119, name: 'python.exe', commandLine: 'python.exe -c "print(\'grokbot\')"' },
+      excluded,
+    ),
+    null,
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7120, name: 'cmd.exe', commandLine: 'cmd.exe /c echo grokbot' },
+      excluded,
+    ),
+    null,
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7121, name: 'powershell.exe', commandLine: 'powershell.exe -NoProfile -Command Get-Process gbot' },
+      excluded,
+    ),
+    null,
+  );
+  assert.equal(
+    classifyProcess(
+      { pid: 7122, name: 'powershell.exe', commandLine: 'powershell.exe -NoProfile -Command "Get-Process gbot"' },
+      excluded,
+    ),
+    null,
+  );
+
+  // End-to-end process list counts Grok Bot desktop Electron processes and ignores false positives
+  const detected = detectAgentsFromProcessList(
+    [
+      {
+        pid: 7001,
+        name: 'Grok Bot.exe',
+        commandLine: '"C:\\Users\\Crimson\\AppData\\Local\\Programs\\Grok Bot\\Grok Bot.exe"',
+      },
+      {
+        pid: 7002,
+        name: 'Grok Bot.exe',
+        commandLine: '"C:\\Users\\Crimson\\AppData\\Local\\Programs\\Grok Bot\\Grok Bot.exe" --type=renderer',
+      },
+      {
+        pid: 7112,
+        name: 'node.exe',
+        commandLine: 'node.exe scripts/check.js gbot',
+      },
+      {
+        pid: 7121,
+        name: 'powershell.exe',
+        commandLine: 'powershell.exe -NoProfile -Command Get-Process gbot',
+      },
+    ],
+    excluded,
+  );
+  assert.equal(detected.grokbot.running, true);
+  assert.deepEqual(detected.grokbot.pids, [7001, 7002]);
+});
+
+test('buildSnapshotPayload reports Grok Bot idle on process-only detection, offline when absent, and honors label overrides', async () => {
+  const baseConfig = {
+    machineId: 'percy-win',
+    machineName: 'Percy-Win',
+    networkName: 'Tailscale · Home',
+  };
+  const baseMetrics = {
+    cpuPercent: 19.5,
+    ramPercent: 52.0,
+    ramUsedMb: 17039,
+    ramTotalMb: 32768,
+  };
+  const nowIso = '2026-12-19T02:20:00.000Z';
+
+  // Process-only detection (CLI or Electron app) -> idle with exact message
+  const detectedGrokbot = detectAgentsFromProcessList([
+    {
+      pid: 8001,
+      name: 'node.exe',
+      commandLine: 'node.exe C:\\Users\\Crimson\\AppData\\Roaming\\npm\\node_modules\\grokbot-cli-mcp\\dist\\cli.js',
+    },
+  ]);
+  const idlePayload = buildSnapshotPayload({
+    config: baseConfig,
+    metrics: baseMetrics,
+    detectedAgents: detectedGrokbot,
+    labelOverrides: {},
+    nowIso,
+  });
+  const grokbotIdle = idlePayload.agents.find((a) => a.kind === 'grokbot');
+  assert.equal(grokbotIdle?.name, 'Grok Bot');
+  assert.equal(grokbotIdle?.state, 'idle');
+  assert.equal(grokbotIdle?.task, 'Grok Bot is running · no task reported');
+  assert.equal(grokbotIdle?.step, 'Background process only; task activity requires a local hook');
+  assert.equal(validateIngestPayload(idlePayload).ok, true);
+
+  // Absent process -> offline
+  const offlinePayload = buildSnapshotPayload({
+    config: baseConfig,
+    metrics: baseMetrics,
+    detectedAgents: detectAgentsFromProcessList([]),
+    labelOverrides: {},
+    nowIso,
+  });
+  const grokbotOffline = offlinePayload.agents.find((a) => a.kind === 'grokbot');
+  assert.equal(grokbotOffline?.name, 'Grok Bot');
+  assert.equal(grokbotOffline?.state, 'offline');
+  assert.equal(grokbotOffline?.task, 'Grok Bot is not running on this machine');
+  assert.equal(grokbotOffline?.step, 'No local process detected');
+
+  // Explicit labels file override works for grokbot while preserving Hermes working activity
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-world-grokbot-labels-'));
+  try {
+    const labelsPath = path.join(tmpDir, 'agent-labels.json');
+    await fs.writeFile(
+      labelsPath,
+      JSON.stringify({
+        grokbot: {
+          state: 'working',
+          task: 'Running MCP schema audit',
+          step: 'Streaming grokbot-cli-mcp output',
+        },
+      }),
+      'utf8',
+    );
+    const loadedOverrides = await loadAgentLabels(labelsPath);
+    const nowSec = Math.floor(Date.parse(nowIso) / 1000);
+    const hermesActivity = summarizeHermesActivityRows(
+      [
+        {
+          conversation_id: 'hermes-turn-1',
+          acquired_at: nowSec - 20,
+          expires_at: nowSec + 180,
+          title: 'Coordinate Grok Bot rollout',
+          last_activity_description: 'tool running: node test',
+        },
+      ],
+      { nowMs: Date.parse(nowIso) },
+    );
+    const detectedBoth = detectAgentsFromProcessList([
+      { pid: 8002, name: 'Grok Bot.exe', commandLine: '"C:\\Program Files\\Grok Bot\\Grok Bot.exe"' },
+      { pid: 8003, name: 'python.exe', commandLine: 'python.exe -m hermes_cli.main gateway run' },
+    ]);
+
+    const combinedPayload = buildSnapshotPayload({
+      config: baseConfig,
+      metrics: baseMetrics,
+      detectedAgents: detectedBoth,
+      labelOverrides: loadedOverrides,
+      hermesActivity,
+      nowIso,
+    });
+    const grokbotWorking = combinedPayload.agents.find((a) => a.kind === 'grokbot');
+    const hermesWorking = combinedPayload.agents.find((a) => a.kind === 'hermes');
+    assert.equal(grokbotWorking?.name, 'Grok Bot');
+    assert.equal(grokbotWorking?.state, 'working');
+    assert.equal(grokbotWorking?.task, 'Running MCP schema audit');
+    assert.equal(grokbotWorking?.step, 'Streaming grokbot-cli-mcp output');
+    assert.equal(hermesWorking?.state, 'working');
+    assert.equal(hermesWorking?.task, 'Coordinate Grok Bot rollout');
+    assert.equal(hermesWorking?.step, '1 active turn · tool running: node test');
+    assert.equal(validateIngestPayload(combinedPayload).ok, true);
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
 });
 
 test('buildSnapshotPayload reports process-only detection as idle, absent process as offline, and allows explicit task hooks to report working', async () => {

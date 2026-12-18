@@ -1,10 +1,10 @@
 # Agent World
 
-A lightweight, always-on 2D pixel-art command center for monitoring AI agents (**Codex**, **Agy**, **Kimi**, and **Hermes**) across physical machines.
+A lightweight, always-on 2D pixel-art command center for monitoring AI agents (**Codex**, **Agy**, **Kimi**, **Hermes**, and **Grok Bot**) across physical machines.
 
 ## Features
 
-- **Pixel-art machine rooms**: Each host renders as a midnight workshop room with live CPU & RAM meters and four recognizable procedural pixel characters.
+- **Pixel-art machine rooms**: Each host renders as a midnight workshop room with live CPU & RAM meters and five recognizable procedural pixel characters.
 - **Event-driven & cheap 24/7**: Server-Sent Events (`/api/stream`) with bounded polling fallback, automatic animation pause when the browser tab is hidden, `prefers-reduced-motion` support, and zero database requirement.
 - **Atomic JSON persistence**: Stores state safely in `DATA_DIR/state.json` (default `./data`). Fresh installs boot with clearly labeled `DEMO DATA` until the first authenticated live collector snapshot arrives; existing live state is never overwritten by demo seed data.
 - **Secure ingest**: Timing-safe Bearer token validation (`INGEST_TOKEN`), strict payload schema checks, 64 KiB body limit, and `503` fail-closed behavior when `INGEST_TOKEN` is unset.

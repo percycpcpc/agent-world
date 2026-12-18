@@ -36,12 +36,22 @@ test('validateIngestPayload accepts valid payload and computes ramPercent when o
           state: 'idle',
           task: 'Standing by',
         },
+        {
+          kind: 'GROKBOT',
+          state: 'idle',
+          task: 'Grok Bot is running · no task reported',
+        },
       ],
       activity: [
         {
           agentKind: 'codex',
           level: 'success',
           message: 'Build passed',
+        },
+        {
+          agentKind: 'grokbot',
+          level: 'info',
+          message: 'Grok Bot connected',
         },
       ],
     },
@@ -52,10 +62,13 @@ test('validateIngestPayload accepts valid payload and computes ramPercent when o
   assert.equal(result.value.machine.name, 'Percy-Win Lab');
   assert.equal(result.value.machine.cpuPercent, 34.6);
   assert.equal(result.value.machine.ramPercent, 50);
-  assert.equal(result.value.agents.length, 2);
+  assert.equal(result.value.agents.length, 3);
   assert.equal(result.value.agents[0].name, 'Codex');
   assert.equal(result.value.agents[0].task, 'Writing tests now');
-  assert.equal(result.value.activity.length, 1);
+  assert.equal(result.value.agents[2].kind, 'grokbot');
+  assert.equal(result.value.agents[2].name, 'Grok Bot');
+  assert.equal(result.value.activity.length, 2);
+  assert.equal(result.value.activity[1].agentKind, 'grokbot');
 });
 
 test('validateIngestPayload rejects unsafe enums, duplicate kinds, and invalid metrics', () => {
@@ -72,6 +85,9 @@ test('validateIngestPayload rejects unsafe enums, duplicate kinds, and invalid m
       { kind: 'codex', state: 'idle' },
       { kind: 'unknown-bot', state: 'working' },
       { kind: 'agy', state: 'executing-shell' },
+      { kind: 'grokbot', state: 'idle' },
+      { kind: 'grokbot', state: 'working' },
+      { kind: 'gbot', state: 'idle' },
     ],
   });
 
@@ -83,4 +99,6 @@ test('validateIngestPayload rejects unsafe enums, duplicate kinds, and invalid m
   assert.ok(result.errors.some((e) => e.includes('duplicated')));
   assert.ok(result.errors.some((e) => e.includes('agents[2].kind')));
   assert.ok(result.errors.some((e) => e.includes('agents[3].state')));
+  assert.ok(result.errors.some((e) => e.includes('agents[5].kind') && e.includes('duplicated')));
+  assert.ok(result.errors.some((e) => e.includes('agents[6].kind')));
 });

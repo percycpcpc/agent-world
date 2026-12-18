@@ -1,6 +1,6 @@
 # Agent World Collector
 
-Dependency-free Node 22+ collector that reports local CPU, RAM, and detected AI agent status (`codex`, `agy`, `kimi`, `hermes`) to your Agent World server.
+Dependency-free Node 22+ collector that reports local CPU, RAM, and detected AI agent status (`codex`, `agy`, `kimi`, `hermes`, `grokbot`) to your Agent World server.
 
 ## Environment variables
 
@@ -17,7 +17,13 @@ Dependency-free Node 22+ collector that reports local CPU, RAM, and detected AI 
 
 ## Important note on status reporting and task hooks
 
-Local process detection alone can only tell whether a `codex`, `agy`, `kimi`, or `hermes` process is running on the machine—it **cannot** tell whether that process is actively executing a coding task or simply sitting in the background (for example, an always-on Codex desktop app-server or daemon).
+Local process detection alone can only tell whether a `codex`, `agy`, `kimi`, `hermes`, or `grokbot` process is running on the machine—it **cannot** tell whether that process is actively executing a coding task or simply sitting in the background (for example, an always-on Codex desktop app-server, Electron desktop app, or daemon).
+
+For **Grok Bot** (`grokbot`), the collector detects:
+
+- The Windows desktop app `Grok Bot.exe` (including Electron subprocesses)
+- The `grokbot` CLI (including `node .../node_modules/grokbot-cli-mcp/dist/cli.js`)
+- The `gbot` CLI
 
 Without an explicit `state` override in `AGENT_LABELS_FILE`:
 
