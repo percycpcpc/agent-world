@@ -2,10 +2,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import {
+  getHermesDbCandidates,
+  normalizeHermesActivityDescription,
+  readHermesActivity,
+  summarizeHermesActivityRows,
+} from '../collector/hermes-activity.mjs';
 import { buildSnapshotPayload } from '../collector/index.mjs';
 import { loadAgentLabels } from '../collector/labels.mjs';
 import { classifyProcess, detectAgentsFromProcessList } from '../collector/processes.mjs';
+import { validateIngestPayload } from '../server/validation.mjs';
 
 test('classifyProcess detects real agent processes and rejects self/false positives', () => {
   const selfPid = 4242;
@@ -447,4 +455,593 @@ test('buildSnapshotPayload reports process-only detection as idle, absent proces
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
+});
+
+function createTempHermesDb(dbPath, { sessions = [], leases = [] } = {}) {
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec(`
+      CREATE TABLE sessions (
+        id TEXT PRIMARY KEY,
+        title TEXT,
+        display_name TEXT,
+        last_activity_description TEXT,
+        last_activity_at REAL,
+        started_at REAL NOT NULL
+      );
+      CREATE TABLE session_turn_leases (
+        conversation_id TEXT PRIMARY KEY,
+        holder TEXT NOT NULL,
+        acquired_at REAL NOT NULL,
+        expires_at REAL NOT NULL
+      );
+      CREATE INDEX idx_session_turn_leases_expires ON session_turn_leases(expires_at);
+    `);
+
+    const insertSession = db.prepare(`
+      INSERT INTO sessions (id, title, display_name, last_activity_description, last_activity_at, started_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+    for (const session of sessions) {
+      insertSession.run(
+        session.id,
+        session.title ?? null,
+        session.display_name ?? null,
+        session.last_activity_description ?? null,
+        session.last_activity_at ?? null,
+        session.started_at,
+      );
+    }
+
+    const insertLease = db.prepare(`
+      INSERT INTO session_turn_leases (conversation_id, holder, acquired_at, expires_at)
+      VALUES (?, ?, ?, ?)
+    `);
+    for (const lease of leases) {
+      insertLease.run(lease.conversation_id, lease.holder, lease.acquired_at, lease.expires_at);
+    }
+  } finally {
+    db.close();
+  }
+}
+
+test('readHermesActivity reads unexpired leases from SQLite DB, ignores expired leases, and reports single/multiple/idle states', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-world-hermes-db-'));
+  try {
+    const dbPath = path.join(tmpDir, 'state.db');
+    const baseSec = 1797617000;
+
+    createTempHermesDb(dbPath, {
+      sessions: [
+        {
+          id: '20261219_015700_d8b443bf',
+          title: 'Install Grokbot and login with Google',
+          display_name: 'Discord / #dev / install grokbot',
+          last_activity_description: 'terminal command running (10s elapsed)',
+          last_activity_at: baseSec + 100,
+          started_at: baseSec - 400,
+        },
+        {
+          id: '20261217_194535_70a863f2',
+          title: 'Visualize distributed AI agent status',
+          display_name: 'Discord / #talk / visualize status',
+          last_activity_description: 'receiving stream response',
+          last_activity_at: baseSec + 120,
+          started_at: baseSec - 10000,
+        },
+        {
+          id: '20261217_120000_expired01',
+          title: 'Stale expired task',
+          display_name: 'Discord / #old / stale',
+          last_activity_description: 'tool running: bash',
+          last_activity_at: baseSec - 200,
+          started_at: baseSec - 500,
+        },
+        {
+          id: '20261217_120500_boundary',
+          title: 'Exact boundary expired task',
+          display_name: 'Discord / #old / boundary',
+          last_activity_description: 'tool running: read',
+          last_activity_at: baseSec,
+          started_at: baseSec - 300,
+        },
+      ],
+      leases: [
+        {
+          conversation_id: '20261219_015700_d8b443bf',
+          holder: 'pid=5668:turn=1',
+          acquired_at: baseSec + 20,
+          expires_at: baseSec + 600,
+        },
+        {
+          conversation_id: '20261217_194535_70a863f2',
+          holder: 'pid=5668:turn=2',
+          acquired_at: baseSec + 90,
+          expires_at: baseSec + 300,
+        },
+        {
+          conversation_id: '20261217_120000_expired01',
+          holder: 'pid=5668:turn=old',
+          acquired_at: baseSec - 100,
+          expires_at: baseSec - 5,
+        },
+        {
+          conversation_id: '20261217_120500_boundary',
+          holder: 'pid=5668:turn=boundary',
+          acquired_at: baseSec - 50,
+          expires_at: baseSec + 150,
+        },
+      ],
+    });
+
+    const baseConfig = {
+      machineId: 'percy-win',
+      machineName: 'Percy-Win',
+      networkName: 'Tailscale · Home',
+    };
+    const baseMetrics = {
+      cpuPercent: 14.5,
+      ramPercent: 48.2,
+      ramUsedMb: 15800,
+      ramTotalMb: 32768,
+    };
+    const detectedHermes = detectAgentsFromProcessList([
+      { pid: 5668, name: 'python.exe', commandLine: 'python.exe -m hermes_cli.main gateway run' },
+    ]);
+
+    // 1. Two active turns (boundary lease at expires_at === nowSec is excluded as expired).
+    const nowMultiMs = (baseSec + 150) * 1000;
+    const multiActivity = await readHermesActivity({ dbPath, nowMs: nowMultiMs });
+    assert.equal(multiActivity.activeCount, 2);
+    assert.equal(multiActivity.primaryTitle, 'Visualize distributed AI agent status');
+    assert.equal(multiActivity.primaryActivity, 'receiving stream response');
+    assert.deepEqual(multiActivity.titles, [
+      'Visualize distributed AI agent status',
+      'Install Grokbot and login with Google',
+    ]);
+    assert.deepEqual(multiActivity.activities, [
+      'receiving stream response',
+      'terminal command running',
+    ]);
+    assert.equal(multiActivity.acquiredAt, new Date((baseSec + 90) * 1000).toISOString());
+
+    const multiPayload = buildSnapshotPayload({
+      config: baseConfig,
+      metrics: baseMetrics,
+      detectedAgents: detectedHermes,
+      labelOverrides: {},
+      hermesActivity: multiActivity,
+      nowIso: new Date(nowMultiMs).toISOString(),
+    });
+    const hermesMulti = multiPayload.agents.find((a) => a.kind === 'hermes');
+    assert.equal(hermesMulti?.state, 'working');
+    assert.equal(hermesMulti?.task, 'Visualize distributed AI agent status (+1 more)');
+    assert.equal(hermesMulti?.step, '2 active turns · receiving stream response');
+    assert.equal(hermesMulti?.startedAt, new Date((baseSec + 90) * 1000).toISOString());
+    assert.equal(validateIngestPayload(multiPayload).ok, true);
+
+    // 2. Single remaining active turn after the newer lease expires.
+    const nowSingleMs = (baseSec + 400) * 1000;
+    const singleActivity = await readHermesActivity({ dbPath, nowMs: nowSingleMs });
+    assert.equal(singleActivity.activeCount, 1);
+    assert.equal(singleActivity.primaryTitle, 'Install Grokbot and login with Google');
+    assert.equal(singleActivity.primaryActivity, 'terminal command running');
+    assert.equal(singleActivity.acquiredAt, new Date((baseSec + 20) * 1000).toISOString());
+
+    const singlePayload = buildSnapshotPayload({
+      config: baseConfig,
+      metrics: baseMetrics,
+      detectedAgents: detectedHermes,
+      labelOverrides: {},
+      hermesActivity: singleActivity,
+      nowIso: new Date(nowSingleMs).toISOString(),
+    });
+    const hermesSingle = singlePayload.agents.find((a) => a.kind === 'hermes');
+    assert.equal(hermesSingle?.state, 'working');
+    assert.equal(hermesSingle?.task, 'Install Grokbot and login with Google');
+    assert.equal(hermesSingle?.step, '1 active turn · terminal command running');
+    assert.equal(hermesSingle?.startedAt, new Date((baseSec + 20) * 1000).toISOString());
+    assert.equal(validateIngestPayload(singlePayload).ok, true);
+
+    // 3. No active turns once all leases expire -> preserves explicit idle behavior.
+    const nowIdleMs = (baseSec + 700) * 1000;
+    const idleActivity = await readHermesActivity({ dbPath, nowMs: nowIdleMs });
+    assert.equal(idleActivity.activeCount, 0);
+    assert.equal(idleActivity.acquiredAt, null);
+    assert.deepEqual(idleActivity.titles, []);
+    assert.deepEqual(idleActivity.activities, []);
+
+    const idlePayload = buildSnapshotPayload({
+      config: baseConfig,
+      metrics: baseMetrics,
+      detectedAgents: detectedHermes,
+      labelOverrides: {},
+      hermesActivity: idleActivity,
+      nowIso: new Date(nowIdleMs).toISOString(),
+    });
+    const hermesIdle = idlePayload.agents.find((a) => a.kind === 'hermes');
+    assert.equal(hermesIdle?.state, 'idle');
+    assert.equal(hermesIdle?.task, 'Hermes is running · no task reported');
+    assert.equal(hermesIdle?.step, 'Background process only; task activity requires a local hook');
+    assert.equal(hermesIdle?.startedAt, undefined);
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('readHermesActivity resolves HERMES_HOME, LOCALAPPDATA, and ~/.hermes in order and falls back safely on missing, corrupt, or unsupported DB', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-world-hermes-paths-'));
+  try {
+    const hermesHomeDir = path.join(tmpDir, 'custom-hermes');
+    const localAppDataDir = path.join(tmpDir, 'localappdata');
+    const localAppHermesDir = path.join(localAppDataDir, 'hermes');
+    const homeDir = path.join(tmpDir, 'home');
+    const dotHermesDir = path.join(homeDir, '.hermes');
+    const emptyHomeDir = path.join(tmpDir, 'empty-home');
+
+    await Promise.all([
+      fs.mkdir(hermesHomeDir, { recursive: true }),
+      fs.mkdir(localAppHermesDir, { recursive: true }),
+      fs.mkdir(dotHermesDir, { recursive: true }),
+      fs.mkdir(emptyHomeDir, { recursive: true }),
+    ]);
+
+    const nowSec = 1797620000;
+    const nowMs = nowSec * 1000;
+
+    createTempHermesDb(path.join(hermesHomeDir, 'state.db'), {
+      sessions: [
+        {
+          id: 'from-hermes-home',
+          title: 'From HERMES_HOME',
+          last_activity_description: 'tool running: search',
+          started_at: nowSec - 60,
+        },
+      ],
+      leases: [
+        {
+          conversation_id: 'from-hermes-home',
+          holder: 'pid=1',
+          acquired_at: nowSec - 10,
+          expires_at: nowSec + 120,
+        },
+      ],
+    });
+
+    createTempHermesDb(path.join(localAppHermesDir, 'state.db'), {
+      sessions: [
+        {
+          id: 'from-localappdata',
+          title: 'From LOCALAPPDATA',
+          last_activity_description: 'receiving stream response',
+          started_at: nowSec - 60,
+        },
+      ],
+      leases: [
+        {
+          conversation_id: 'from-localappdata',
+          holder: 'pid=2',
+          acquired_at: nowSec - 10,
+          expires_at: nowSec + 120,
+        },
+      ],
+    });
+
+    createTempHermesDb(path.join(dotHermesDir, 'state.db'), {
+      sessions: [
+        {
+          id: 'from-dot-hermes',
+          title: 'From ~/.hermes',
+          last_activity_description: 'tool running: git',
+          started_at: nowSec - 60,
+        },
+      ],
+      leases: [
+        {
+          conversation_id: 'from-dot-hermes',
+          holder: 'pid=3',
+          acquired_at: nowSec - 10,
+          expires_at: nowSec + 120,
+        },
+      ],
+    });
+
+    const candidates = getHermesDbCandidates({
+      env: { HERMES_HOME: hermesHomeDir, LOCALAPPDATA: localAppDataDir },
+      homeDir,
+    });
+    assert.deepEqual(candidates, [
+      path.join(hermesHomeDir, 'state.db'),
+      path.join(localAppHermesDir, 'state.db'),
+      path.join(dotHermesDir, 'state.db'),
+    ]);
+
+    // Priority 1: HERMES_HOME/state.db
+    const fromHermesHome = await readHermesActivity({
+      env: { HERMES_HOME: hermesHomeDir, LOCALAPPDATA: localAppDataDir },
+      homeDir,
+      nowMs,
+    });
+    assert.equal(fromHermesHome.activeCount, 1);
+    assert.equal(fromHermesHome.primaryTitle, 'From HERMES_HOME');
+
+    // Priority 2: LOCALAPPDATA/hermes/state.db
+    const fromLocalAppData = await readHermesActivity({
+      env: { LOCALAPPDATA: localAppDataDir },
+      homeDir,
+      nowMs,
+    });
+    assert.equal(fromLocalAppData.activeCount, 1);
+    assert.equal(fromLocalAppData.primaryTitle, 'From LOCALAPPDATA');
+
+    // Priority 3: ~/.hermes/state.db
+    const fromDotHermes = await readHermesActivity({
+      env: {},
+      homeDir,
+      nowMs,
+    });
+    assert.equal(fromDotHermes.activeCount, 1);
+    assert.equal(fromDotHermes.primaryTitle, 'From ~/.hermes');
+
+    // Missing DB fallback returns empty activity without throwing.
+    const missingActivity = await readHermesActivity({
+      env: {},
+      homeDir: emptyHomeDir,
+      nowMs,
+    });
+    assert.equal(missingActivity.activeCount, 0);
+    assert.equal(missingActivity.dbPath, null);
+
+    // Corrupt DB fallback returns empty activity safely and releases file handle.
+    const corruptPath = path.join(tmpDir, 'corrupt-state.db');
+    await fs.writeFile(corruptPath, 'definitely not a valid sqlite database', 'utf8');
+    let corruptErrorSeen = false;
+    const corruptActivity = await readHermesActivity({
+      dbPath: corruptPath,
+      nowMs,
+      onError: () => {
+        corruptErrorSeen = true;
+      },
+    });
+    assert.equal(corruptActivity.activeCount, 0);
+    assert.equal(corruptErrorSeen, true);
+
+    // Unsupported node:sqlite runtime fallback returns empty activity without throwing.
+    let unsupportedErrorSeen = false;
+    const unsupportedActivity = await readHermesActivity({
+      dbPath: path.join(hermesHomeDir, 'state.db'),
+      nowMs,
+      loadSqlite: async () => null,
+      onError: () => {
+        unsupportedErrorSeen = true;
+      },
+    });
+    assert.equal(unsupportedActivity.activeCount, 0);
+    assert.equal(unsupportedErrorSeen, true);
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Hermes activity strips volatile elapsed-time text, handles fallbacks/truncation, and respects explicit overrides and offline state', async () => {
+  const nowSec = 1797630000;
+  const nowMs = nowSec * 1000;
+
+  // Elapsed-time text variations normalize identically so polling does not churn.
+  assert.equal(
+    normalizeHermesActivityDescription('terminal command running (10s elapsed)'),
+    'terminal command running',
+  );
+  assert.equal(
+    normalizeHermesActivityDescription('terminal command running (1m 25s elapsed)'),
+    'terminal command running',
+  );
+  assert.equal(
+    normalizeHermesActivityDescription('tool completed: terminal (9.4s)'),
+    'tool completed: terminal',
+  );
+  assert.equal(
+    normalizeHermesActivityDescription('waiting for API response - 42s elapsed'),
+    'waiting for API response',
+  );
+  assert.equal(normalizeHermesActivityDescription('(15s elapsed)'), '');
+  assert.equal(
+    normalizeHermesActivityDescription(
+      'delegate_task: subagent waiting for non-streaming API response (iteration 250/250)',
+    ),
+    'delegate_task: subagent waiting for non-streaming API response (iteration 250/250)',
+  );
+
+  // Injected rows with only elapsed-time differences yield identical snapshots.
+  const poll1 = await readHermesActivity({
+    nowMs,
+    rows: [
+      {
+        conversation_id: 's1',
+        acquired_at: nowSec - 30,
+        expires_at: nowSec + 120,
+        title: 'Install Grokbot and login with Google',
+        last_activity_description: 'terminal command running (10s elapsed)',
+      },
+    ],
+  });
+  const poll2 = await readHermesActivity({
+    nowMs: nowMs + 15_000,
+    rows: [
+      {
+        conversation_id: 's1',
+        acquired_at: nowSec - 30,
+        expires_at: nowSec + 135,
+        title: 'Install Grokbot and login with Google',
+        last_activity_description: 'terminal command running (25s elapsed)',
+      },
+    ],
+  });
+
+  const baseConfig = {
+    machineId: 'percy-win',
+    machineName: 'Percy-Win',
+    networkName: 'Tailscale · Home',
+  };
+  const baseMetrics = {
+    cpuPercent: 10,
+    ramPercent: 40,
+    ramUsedMb: 12000,
+    ramTotalMb: 32000,
+  };
+  const detectedHermes = detectAgentsFromProcessList([
+    { pid: 5668, name: 'python.exe', commandLine: 'python.exe -m hermes_cli.main gateway run' },
+  ]);
+
+  const snap1 = buildSnapshotPayload({
+    config: baseConfig,
+    metrics: baseMetrics,
+    detectedAgents: detectedHermes,
+    labelOverrides: {},
+    hermesActivity: poll1,
+    nowIso: new Date(nowMs).toISOString(),
+  }).agents.find((a) => a.kind === 'hermes');
+
+  const snap2 = buildSnapshotPayload({
+    config: baseConfig,
+    metrics: baseMetrics,
+    detectedAgents: detectedHermes,
+    labelOverrides: {},
+    hermesActivity: poll2,
+    nowIso: new Date(nowMs + 15_000).toISOString(),
+  }).agents.find((a) => a.kind === 'hermes');
+
+  assert.equal(snap1?.state, 'working');
+  assert.equal(snap1?.task, snap2?.task);
+  assert.equal(snap1?.step, snap2?.step);
+  assert.equal(snap1?.step, '1 active turn · terminal command running');
+  assert.equal(snap1?.startedAt, snap2?.startedAt);
+
+  // Fallback title ordering, pure-elapsed activity omission, and (+N more) truncation within 160 chars.
+  const longTitle = 'A'.repeat(180);
+  const multiInjected = summarizeHermesActivityRows(
+    [
+      {
+        conversation_id: 'c3',
+        acquired_at: nowSec - 5,
+        expires_at: nowSec + 100,
+        title: longTitle,
+        last_activity_description: '(12s elapsed)',
+      },
+      {
+        conversation_id: 'c2',
+        acquired_at: nowSec - 20,
+        expires_at: nowSec + 100,
+        title: '',
+        display_name: 'Fallback Display Name',
+        last_activity_description: '',
+      },
+      {
+        conversation_id: 'c1',
+        acquired_at: nowSec - 40,
+        expires_at: nowSec + 100,
+        title: null,
+        display_name: null,
+        last_activity_description: null,
+      },
+    ],
+    { nowMs },
+  );
+  assert.equal(multiInjected.activeCount, 3);
+  assert.equal(multiInjected.titles[1], 'Fallback Display Name');
+  assert.equal(multiInjected.titles[2], 'Session c1');
+
+  const truncatedSnap = buildSnapshotPayload({
+    config: baseConfig,
+    metrics: baseMetrics,
+    detectedAgents: detectedHermes,
+    labelOverrides: {},
+    hermesActivity: multiInjected,
+    nowIso: new Date(nowMs).toISOString(),
+  }).agents.find((a) => a.kind === 'hermes');
+  assert.equal(truncatedSnap?.state, 'working');
+  assert.ok(truncatedSnap && truncatedSnap.task.length <= 160);
+  assert.ok(truncatedSnap?.task.endsWith(' (+2 more)'));
+  assert.equal(truncatedSnap?.step, '3 active turns');
+
+  // Explicit state override always wins over Hermes DB activity.
+  const explicitOverrideSnap = buildSnapshotPayload({
+    config: baseConfig,
+    metrics: baseMetrics,
+    detectedAgents: detectedHermes,
+    labelOverrides: {
+      hermes: {
+        state: 'idle',
+        task: 'Manual maintenance hold',
+        step: 'Paused via labels file',
+      },
+    },
+    hermesActivity: poll1,
+    nowIso: new Date(nowMs).toISOString(),
+  }).agents.find((a) => a.kind === 'hermes');
+  assert.equal(explicitOverrideSnap?.state, 'idle');
+  assert.equal(explicitOverrideSnap?.task, 'Manual maintenance hold');
+  assert.equal(explicitOverrideSnap?.step, 'Paused via labels file');
+  assert.equal(explicitOverrideSnap?.startedAt, undefined);
+
+  // Explicit state-only override does not leak Hermes DB task/step/startedAt.
+  const stateOnlyOverrideSnap = buildSnapshotPayload({
+    config: baseConfig,
+    metrics: baseMetrics,
+    detectedAgents: detectedHermes,
+    labelOverrides: {
+      hermes: { state: 'waiting' },
+    },
+    hermesActivity: poll1,
+    nowIso: new Date(nowMs).toISOString(),
+  }).agents.find((a) => a.kind === 'hermes');
+  assert.equal(stateOnlyOverrideSnap?.state, 'waiting');
+  assert.equal(stateOnlyOverrideSnap?.task, 'Status set to waiting');
+  assert.equal(stateOnlyOverrideSnap?.step, 'Reported via local labels file');
+  assert.equal(stateOnlyOverrideSnap?.startedAt, undefined);
+
+  // Non-state name override still allows real Hermes working activity.
+  const nameOnlyOverrideSnap = buildSnapshotPayload({
+    config: baseConfig,
+    metrics: baseMetrics,
+    detectedAgents: detectedHermes,
+    labelOverrides: {
+      hermes: { name: 'Hermes Gateway' },
+    },
+    hermesActivity: poll1,
+    nowIso: new Date(nowMs).toISOString(),
+  }).agents.find((a) => a.kind === 'hermes');
+  assert.equal(nameOnlyOverrideSnap?.name, 'Hermes Gateway');
+  assert.equal(nameOnlyOverrideSnap?.state, 'working');
+  assert.equal(nameOnlyOverrideSnap?.task, 'Install Grokbot and login with Google');
+  assert.equal(nameOnlyOverrideSnap?.step, '1 active turn · terminal command running');
+
+  // Explicit task/step field overrides without state still win over Hermes DB strings.
+  const fieldOverrideSnap = buildSnapshotPayload({
+    config: baseConfig,
+    metrics: baseMetrics,
+    detectedAgents: detectedHermes,
+    labelOverrides: {
+      hermes: { task: 'Pinned Hermes task', step: 'Pinned step' },
+    },
+    hermesActivity: poll1,
+    nowIso: new Date(nowMs).toISOString(),
+  }).agents.find((a) => a.kind === 'hermes');
+  assert.equal(fieldOverrideSnap?.state, 'working');
+  assert.equal(fieldOverrideSnap?.task, 'Pinned Hermes task');
+  assert.equal(fieldOverrideSnap?.step, 'Pinned step');
+
+  // If Hermes process is not running, active leases alone never report working.
+  const offlineSnap = buildSnapshotPayload({
+    config: baseConfig,
+    metrics: baseMetrics,
+    detectedAgents: detectAgentsFromProcessList([]),
+    labelOverrides: {},
+    hermesActivity: poll1,
+    nowIso: new Date(nowMs).toISOString(),
+  }).agents.find((a) => a.kind === 'hermes');
+  assert.equal(offlineSnap?.state, 'offline');
+  assert.equal(offlineSnap?.task, 'Hermes is not running on this machine');
+  assert.equal(offlineSnap?.step, 'No local process detected');
+  assert.equal(offlineSnap?.startedAt, undefined);
 });

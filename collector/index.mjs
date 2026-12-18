@@ -1,6 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { formatHermesActivityFields, readHermesActivity } from './hermes-activity.mjs';
 import { loadAgentLabels } from './labels.mjs';
 import { MachineMetricsSampler } from './metrics.mjs';
 import { detectLocalAgents } from './processes.mjs';
@@ -46,16 +47,29 @@ function normalizeIngestUrl(baseUrl) {
   return trimmed.endsWith('/api/ingest') ? trimmed : `${trimmed}/api/ingest`;
 }
 
-export function buildSnapshotPayload({ config, metrics, detectedAgents, labelOverrides, nowIso }) {
+export function buildSnapshotPayload({
+  config,
+  metrics,
+  detectedAgents,
+  labelOverrides,
+  hermesActivity,
+  nowIso,
+}) {
   const agents = AGENT_META.map(({ kind, defaultName }) => {
     const detected = detectedAgents?.[kind] ?? { running: false, pids: [] };
     const override = labelOverrides?.[kind] ?? {};
     const name = override.name || defaultName;
     const hasStateOverride = Boolean(override.state);
+    const activeHermes =
+      kind === 'hermes' && detected.running && !hasStateOverride
+        ? formatHermesActivityFields(hermesActivity)
+        : null;
 
     let state;
     if (hasStateOverride) {
       state = override.state;
+    } else if (activeHermes) {
+      state = 'working';
     } else if (detected.running) {
       state = 'idle';
     } else {
@@ -68,6 +82,8 @@ export function buildSnapshotPayload({ config, metrics, detectedAgents, labelOve
     if (!task) {
       if (hasStateOverride) {
         task = `Status set to ${state}`;
+      } else if (activeHermes) {
+        task = activeHermes.task;
       } else if (detected.running) {
         task = `${name} is running · no task reported`;
       } else {
@@ -78,6 +94,8 @@ export function buildSnapshotPayload({ config, metrics, detectedAgents, labelOve
     if (!step) {
       if (hasStateOverride) {
         step = 'Reported via local labels file';
+      } else if (activeHermes) {
+        step = activeHermes.step;
       } else if (detected.running) {
         step = 'Background process only; task activity requires a local hook';
       } else {
@@ -85,13 +103,15 @@ export function buildSnapshotPayload({ config, metrics, detectedAgents, labelOve
       }
     }
 
+    const startedAt = override.startedAt || activeHermes?.startedAt;
+
     return {
       kind,
       name,
       state,
       task: task.slice(0, 160),
       step: step.slice(0, 160),
-      ...(override.startedAt ? { startedAt: override.startedAt } : {}),
+      ...(startedAt ? { startedAt } : {}),
       lastSeenAt: nowIso,
     };
   });
@@ -149,6 +169,7 @@ async function run() {
   let timer = null;
   let activeController = null;
   let consecutiveFailures = 0;
+  let lastHermesActivityWarning = '';
 
   console.log(
     `[collector] Starting Agent World collector | machine=${config.machineName} (${config.machineId}) | interval=${config.intervalMs}ms | target=${config.ingestUrl}`,
@@ -167,10 +188,12 @@ async function run() {
   const tick = async () => {
     if (stopped) return;
 
-    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
     let metrics;
     let detectedAgents;
     let labelOverrides;
+    let hermesActivity = null;
 
     try {
       [metrics, detectedAgents, labelOverrides] = await Promise.all([
@@ -181,6 +204,26 @@ async function run() {
         }),
         loadAgentLabels(config.labelsFile),
       ]);
+
+      if (detectedAgents?.hermes?.running && !labelOverrides?.hermes?.state) {
+        let hermesReadFailed = false;
+        hermesActivity = await readHermesActivity({
+          nowMs,
+          onError: (err, context) => {
+            hermesReadFailed = true;
+            const warningKey = `${context?.stage || 'read'}:${context?.dbPath || ''}:${err?.code || err?.message || err}`;
+            if (warningKey !== lastHermesActivityWarning) {
+              lastHermesActivityWarning = warningKey;
+              console.warn(
+                `[collector] Hermes activity read failed (${err?.message || err}); falling back to idle status`,
+              );
+            }
+          },
+        }).catch(() => null);
+        if (!hermesReadFailed) {
+          lastHermesActivityWarning = '';
+        }
+      }
     } catch (err) {
       console.error(`[collector] Local sampling error: ${err?.message || err}`);
       scheduleNext(config.intervalMs);
@@ -192,6 +235,7 @@ async function run() {
       metrics,
       detectedAgents,
       labelOverrides,
+      hermesActivity,
       nowIso,
     });
 
