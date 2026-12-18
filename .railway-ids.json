@@ -1,0 +1,11 @@
+{
+  "projectId": "4667461b-bc65-4a9f-82a9-e1439c0666a8",
+  "projectName": "agent-world",
+  "environmentId": "b2f93110-80c2-4e92-b829-c3049ca75ca3",
+  "serviceId": "3c518f31-1752-4b87-8517-9beb8f5902e8",
+  "serviceName": "agent-world",
+  "volumeId": "db2e11c8-2890-4f86-b16b-d44140654658",
+  "domainId": "abefe64a-6479-43f2-b0f9-6b4ea59e8a50",
+  "domain": "agent-world-production-20252f3b.up.railway.app",
+  "url": "https://agent-world-production-20252f3b.up.railway.app"
+}
